@@ -25,6 +25,14 @@ alert, and a "recovered" message when it's working again.
 
 ---
 
+## See it work
+
+![A Python job crashes in the terminal, and seconds later a FAILED alert with the traceback appears in Slack, followed by a RECOVERED alert when it runs successfully](docs/img/demo.gif)
+
+*A Python job using the one-line helper crashes. The FAILED alert, with its traceback, reaches Slack within seconds. The next successful run sends RECOVERED.*
+
+---
+
 ## Status page
 
 ![Status page showing 9 jobs: 2 down, 1 late, 4 up (one running now), 1 waiting for its first ping and 1 paused](docs/img/status_page.png)

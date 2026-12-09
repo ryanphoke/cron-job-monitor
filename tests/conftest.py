@@ -3,9 +3,10 @@ import tempfile
 from pathlib import Path
 
 # Configure before the app is imported: settings are read once at import time.
+# Tests use a temporary SQLite file, or PostgreSQL if TEST_DATABASE_URL is set (as in CI).
 _DB = Path(tempfile.mkdtemp()) / "test.db"
 os.environ.update(
-    DATABASE_URL=f"sqlite:///{_DB.as_posix()}",
+    DATABASE_URL=os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{_DB.as_posix()}",
     API_KEY="test-key",
     RUN_CHECKER="false",
     BASE_URL="http://monitor.test",
@@ -46,11 +47,27 @@ def client():
 
 @pytest.fixture
 def make_check(client):
-    def make(name="nightly-backup", period="1d", grace="30m"):
-        resp = client.post("/api/checks", json={"name": name, "period": period, "grace": grace}, headers=API)
+    def make(name="nightly-backup", **fields):
+        payload = {"name": name, "grace": "30m", **fields}
+        if "cron" not in fields:
+            payload.setdefault("period", "1d")
+        resp = client.post("/api/checks", json=payload, headers=API)
         assert resp.status_code == 201, resp.text
         data = resp.json()
         data["path"] = data["ping_url"].removeprefix("http://monitor.test")
         return data
 
     return make
+
+
+@pytest.fixture
+def settings_override(monkeypatch):
+    """Change settings for one test, e.g. settings_override(status_page_password="x")."""
+    from dataclasses import replace
+
+    from app import main
+
+    def override(**changes):
+        monkeypatch.setattr(main, "settings", replace(main.settings, **changes))
+
+    return override

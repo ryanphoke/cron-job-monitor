@@ -28,8 +28,10 @@ def live_url(make_check):
 def test_context_manager_reports_success(live_url, client, alerts):
     url, check = live_url
     with healthping.monitor(url):
-        pass
-    assert client.get(f"/api/checks/{check['id']}", headers={"X-API-Key": "test-key"}).json()["status"] == "up"
+        time.sleep(0.2)
+    data = client.get(f"/api/checks/{check['id']}", headers={"X-API-Key": "test-key"}).json()
+    assert data["status"] == "up"
+    assert data["last_duration_seconds"] >= 0.2  # the start ping recorded the run time
 
 
 def test_decorator_reports_failure_with_traceback_and_reraises(live_url, alerts):

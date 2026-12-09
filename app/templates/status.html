@@ -10,6 +10,7 @@
     --bg: #f6f7f9; --card: #fff; --text: #1c2430; --muted: #6b7684; --line: #e4e7eb;
     --up: #16a34a; --up-bg: #e8f6ee; --late: #c27c0e; --late-bg: #fdf3e1;
     --down: #dc2626; --down-bg: #fdecec; --new: #6b7684; --new-bg: #eef0f3;
+    --paused: #5b6bbf; --paused-bg: #eef0fb; --run: #2563eb;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -23,7 +24,7 @@
             display: flex; align-items: center; gap: 10px; }
   .banner.ok { background: var(--up-bg); color: #11643a; }
   .banner.bad { background: var(--down-bg); color: #9b1c1c; }
-  .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .summary { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
   .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
   .tile .n { font-size: 26px; font-weight: 700; line-height: 1.1; }
   .tile .l { color: var(--muted); font-size: 13px; }
@@ -40,6 +41,10 @@
   .late { color: var(--late); background: var(--late-bg); }
   .down { color: var(--down); background: var(--down-bg); }
   .new { color: var(--new); background: var(--new-bg); }
+  .paused { color: var(--paused); background: var(--paused-bg); }
+  .running { color: var(--run); font-weight: 600; }
+  code.cron { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px;
+              background: #f1f3f5; padding: 1px 6px; border-radius: 4px; }
   .fail { color: var(--down); font-weight: 600; }
   .overdue { color: var(--down); }
   .empty { padding: 32px; text-align: center; color: var(--muted); }
@@ -69,6 +74,7 @@
     <div class="tile"><div class="n" style="color:var(--late)">{{ counts.late }}</div><div class="l">Late (in grace period)</div></div>
     <div class="tile"><div class="n" style="color:var(--down)">{{ counts.down }}</div><div class="l">Down</div></div>
     <div class="tile"><div class="n" style="color:var(--new)">{{ counts.new }}</div><div class="l">Waiting for first ping</div></div>
+    <div class="tile"><div class="n" style="color:var(--paused)">{{ counts.paused }}</div><div class="l">Paused</div></div>
   </div>
 
   <h2>Jobs</h2>
@@ -83,9 +89,10 @@
         <tr>
           <td><span class="pill {{ r.status }}">{{ r.status }}</span></td>
           <td class="name">{{ r.name }}</td>
-          <td class="hide-sm">{{ r.schedule }}<div class="muted">{{ r.grace }} grace</div></td>
+          <td class="hide-sm">{% if r.cron %}<code class="cron">{{ r.cron }}</code><div class="muted">{{ r.tz }} · {{ r.grace }} grace</div>{% else %}{{ r.schedule }}<div class="muted">{{ r.grace }} grace</div>{% endif %}</td>
           <td>{{ r.last_ping }}
-            {% if r.last_ok == false %}<div class="fail">reported failure</div>{% elif r.last_ok %}<div class="muted">success</div>{% endif %}
+            {% if r.last_ok == false %}<div class="fail">reported failure</div>{% elif r.last_ok %}<div class="muted">success{% if r.took %} · took {{ r.took }}{% endif %}</div>{% endif %}
+            {% if r.running %}<div class="running">running now ({{ r.running }})</div>{% endif %}
           </td>
           <td class="hide-sm {{ 'overdue' if 'overdue' in r.next_due }}">{{ r.next_due }}</td>
         </tr>

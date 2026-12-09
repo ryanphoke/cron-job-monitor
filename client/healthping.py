@@ -12,8 +12,10 @@ Copy this single file into any project. It uses only the standard library.
     def main():
         ...
 
-On success it pings <url>. If the block raises, it pings <url>/fail with the
-traceback (so it appears in the alert) and re-raises the exception.
+It pings <url>/start when the job begins (so run time is recorded and a job
+that hangs is reported), then <url> on success. If the block raises, it pings
+<url>/fail with the traceback (so it appears in the alert) and re-raises.
+Pass start=False to skip the start ping.
 A monitoring outage never breaks the job itself: ping errors are only logged.
 """
 
@@ -30,10 +32,10 @@ __all__ = ["monitor", "ping"]
 log = logging.getLogger("healthping")
 
 
-def ping(url: str, *, failed: bool = False, message: str = "",
+def ping(url: str, *, failed: bool = False, started: bool = False, message: str = "",
          timeout: float = 10, retries: int = 3) -> bool:
-    """Send one ping. Returns True if the monitor accepted it."""
-    target = url.rstrip("/") + ("/fail" if failed else "")
+    """Send one ping (success, failure, or start). Returns True if the monitor accepted it."""
+    target = url.rstrip("/") + ("/fail" if failed else "/start" if started else "")
     data = message[-10_000:].encode("utf-8") if message else None
     for attempt in range(1, retries + 1):
         try:
@@ -50,11 +52,14 @@ def ping(url: str, *, failed: bool = False, message: str = "",
 class monitor:
     """Context manager and decorator that pings success or failure."""
 
-    def __init__(self, url: str, **ping_options):
+    def __init__(self, url: str, *, start: bool = True, **ping_options):
         self.url = url
+        self.start = start
         self.ping_options = ping_options
 
     def __enter__(self):
+        if self.start:  # one attempt only: an unreachable monitor must not delay the job
+            ping(self.url, started=True, **{**self.ping_options, "retries": 1})
         return self
 
     def __exit__(self, exc_type, exc, tb):
@@ -68,7 +73,7 @@ class monitor:
     def __call__(self, fn):
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
-            with monitor(self.url, **self.ping_options):
+            with monitor(self.url, start=self.start, **self.ping_options):
                 return fn(*args, **kwargs)
 
         return wrapper

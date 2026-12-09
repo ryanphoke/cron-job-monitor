@@ -15,6 +15,7 @@ class Settings:
     database_url: str
     base_url: str
     api_key: str
+    status_page_password: str
     run_checker: bool
     check_interval_seconds: int
     ping_retention: int
@@ -33,6 +34,7 @@ class Settings:
             database_url=_env("DATABASE_URL", "sqlite:///./monitor.db"),
             base_url=_env("BASE_URL", "http://localhost:8000").rstrip("/"),
             api_key=_env("API_KEY"),
+            status_page_password=_env("STATUS_PAGE_PASSWORD"),
             run_checker=_env("RUN_CHECKER", "true").lower() in ("1", "true", "yes"),
             check_interval_seconds=int(_env("CHECK_INTERVAL_SECONDS", "60")),
             ping_retention=int(_env("PING_RETENTION", "100")),

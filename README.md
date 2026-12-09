@@ -11,11 +11,15 @@ Each script or cron job pings a unique URL when it finishes. If a ping doesn't
 arrive on schedule, or the job reports a failure, you get a Slack or email
 alert, and a "recovered" message when it's working again.
 
-- **Register a check** with an expected schedule, such as "daily, with 30 minutes' grace"
+- **Register a check** with an expected schedule: "daily, with 30 minutes' grace", or a
+  cron expression in the job's timezone, such as weekdays at 9:00 in New York
 - **One line to add monitoring** to any script: `curl https://.../ping/<id>`, or a tiny Python helper
-- **Alerts by Slack and email** when a job is late or fails, plus a **recovered** message
+- **Alerts by Slack and email** when a job is late, fails, or **hangs** after starting,
+  plus a **recovered** message
 - **One alert per incident**: no alert spam every minute while a job is down
-- **Status page** with every job, its last run and its status
+- **Status page** with every job, its last run, how long it took, and its status,
+  with an optional password
+- **Pause** a check during maintenance so it doesn't alert
 
 **Stack:** Python · FastAPI · PostgreSQL (SQLite for local runs) · SQLAlchemy · background checker (or cron / AWS Lambda + EventBridge) · Slack webhooks · SMTP email · Docker · pytest
 
@@ -23,12 +27,14 @@ alert, and a "recovered" message when it's working again.
 
 ## Status page
 
-![Status page showing 7 jobs: 2 down, 1 late, 3 up and 1 waiting for its first ping](docs/img/status_page.png)
+![Status page showing 9 jobs: 2 down, 1 late, 4 up (one running now), 1 waiting for its first ping and 1 paused](docs/img/status_page.png)
 
 Problems sort to the top. **Late** means the ping is overdue but still inside
 the grace period, so no alert has been sent yet. **Down** means an alert was
-sent. The page refreshes every 30 seconds and never shows ping URLs, so it's
-safe to share with a client.
+sent. Each job shows how long its last run took, and whether it's running
+right now. The page refreshes every 30 seconds and never shows ping URLs. To
+share it with a client, set `STATUS_PAGE_PASSWORD` and it will ask for that
+password.
 
 ---
 
@@ -52,6 +58,13 @@ Then pick the line that fits:
   || tail -50 /tmp/backup.log | curl -fsS -m 10 --retry 5 --data-binary @- https://monitor.example.com/ping/<id>/fail
 ```
 
+**Also catch jobs that hang, and record run time.** Ping `/start` first. If the
+job doesn't finish within its grace period, you get a "has not finished" alert:
+
+```bash
+curl -fsS -m 10 https://monitor.example.com/ping/<id>/start; /opt/scripts/backup.sh; curl -fsS -m 10 --retry 5 https://monitor.example.com/ping/<id>/$?
+```
+
 **Windows Task Scheduler / PowerShell:**
 
 ```powershell
@@ -69,9 +82,10 @@ def main():
     run_nightly_report()
 ```
 
-or wrap any block with `with monitor(url): ...`. If the code raises, the full
-traceback is sent with the failure ping and appears in the alert, and the
-exception is re-raised as usual. If the monitor itself can't be reached, the
+or wrap any block with `with monitor(url): ...`. It sends the start ping for
+you, so run time and hung jobs are tracked automatically. If the code raises,
+the full traceback is sent with the failure ping and appears in the alert, and
+the exception is re-raised as usual. If the monitor itself can't be reached, the
 helper logs a warning and **never breaks the job**.
 
 ### Ping endpoints
@@ -80,6 +94,7 @@ helper logs a warning and **never breaks the job**.
 |---|---|
 | `/ping/<id>` | Success |
 | `/ping/<id>/fail` | Failure |
+| `/ping/<id>/start` | The job started (optional): enables hung-job alerts and run times |
 | `/ping/<id>/<exit code>` | `0` is success, anything else is failure |
 
 All accept `GET`, `POST` and `HEAD`. A POST body (up to 10 KB, such as log
@@ -90,12 +105,12 @@ output) is stored with the ping and included in failure alerts.
 ## How alerting works
 
 ```
-            first ping              ping overdue past grace,
-  NEW ──────────────────▶ UP ──────────────────────────────▶ DOWN
-                          ▲        or job reports failure      │
-                          │                                    │
-                          └────────── success ping ────────────┘
-                                   ("recovered" alert)
+            first ping            ping overdue past grace, job reports
+  NEW ──────────────────▶ UP ─────────────────────────────────────▶ DOWN
+                          ▲      failure, or started but never finished
+                          │                                          │
+                          └─────────────── success ping ─────────────┘
+                                        ("recovered" alert)
 ```
 
 - An alert goes out **only when the status changes**: UP → DOWN sends one
@@ -106,6 +121,12 @@ output) is stored with the ping and included in failure alerts.
   so two checker instances, or a checker racing an incoming ping, can't both send it.
 - A new check doesn't alert until its first ping arrives, so you can create
   checks before deploying the jobs.
+- A **paused** check never alerts, and pausing closes any open incident. It
+  resumes on its next success ping, or with the resume endpoint.
+- With a **cron schedule**, the next ping is expected at the next time the
+  expression fires after the last ping, in the check's timezone. A weekday-only
+  job isn't reported missing on Saturday, and 9:00 stays 9:00 local time
+  through daylight saving changes.
 - Every incident is recorded with when it started and how long it lasted.
 
 What the alerts look like in Slack:
@@ -144,7 +165,12 @@ curl -X POST http://localhost:8000/api/checks \
 ```
 
 `period` and `grace` accept `90s`, `15m`, `2h`, `1d`, `1w`, `1h30m`, `hourly`,
-`daily` or `weekly`.
+`daily` or `weekly`. For a job that doesn't run at a fixed interval, give a
+cron expression and timezone instead of `period`:
+
+```bash
+  -d '{"name": "invoice-reminders", "cron": "0 9 * * 1-5", "timezone": "America/New_York", "grace": "1h"}'
+```
 
 To see the status page with sample data:
 
@@ -161,9 +187,11 @@ Every request needs the `X-API-Key` header. Interactive docs are at `/docs`.
 
 | Method | Path | |
 |---|---|---|
-| `POST` | `/api/checks` | Create a check: `name`, `period`, `grace` |
-| `GET` | `/api/checks` | List checks with status, ping URL and next due time |
+| `POST` | `/api/checks` | Create a check: `name`, `grace`, and `period` or `cron` + `timezone` |
+| `GET` | `/api/checks` | List checks with status, ping URL, next due time and last run time |
 | `GET` | `/api/checks/{id}` | One check |
+| `POST` | `/api/checks/{id}/pause` | Stop alerting, e.g. during maintenance |
+| `POST` | `/api/checks/{id}/resume` | Monitor again from the next ping |
 | `DELETE` | `/api/checks/{id}` | Delete a check and its history |
 
 ---
@@ -176,6 +204,7 @@ All settings are environment variables. See [.env.example](.env.example).
 |---|---|---|
 | `BASE_URL` | `http://localhost:8000` | Public URL, used in ping URLs and alert links |
 | `API_KEY` | (none) | Required for `/api/*`. If unset, the API is open and a warning is logged |
+| `STATUS_PAGE_PASSWORD` | (none) | If set, the status page asks for it (any username) |
 | `DATABASE_URL` | `sqlite:///./monitor.db` | e.g. `postgresql://user:pass@host:5432/monitor` |
 | `RUN_CHECKER` | `true` | Run the checker inside the web app |
 | `CHECK_INTERVAL_SECONDS` | `60` | How often the checker runs |
@@ -215,20 +244,29 @@ app/
 client/healthping.py   drop-in Python helper, no dependencies
 examples/              a sample monitored job
 scripts/seed_demo.py   demo data for the status page
-tests/                 36 tests
+tests/                 53 tests (2 need PostgreSQL)
 ```
 
 ## Tests
 
 ```bash
 pip install -r requirements-dev.txt
-pytest
+pytest                                                       # SQLite
+TEST_DATABASE_URL=postgresql://user:pass@localhost/test pytest   # PostgreSQL
 ```
 
 The tests cover duration parsing, API authentication, every ping endpoint,
 one alert per incident (repeated failures and repeated checker runs), late
-detection with the grace period, recovery, ping pruning, the status page, and
-the Python helper against a live server, including a monitor that can't be reached.
+detection with the grace period, cron schedules across timezones and weekends,
+hung jobs, pause and resume, recovery, ping pruning, the status page and its
+password, and the Python helper against a live server, including a monitor
+that can't be reached.
+
+CI runs the suite on both SQLite and PostgreSQL. Two tests run only on
+PostgreSQL because they need real row locks: eight failure pings arriving at
+once must produce exactly one alert, and a checker that runs while a ping is
+being recorded must wait for it rather than alert on a job that just reported
+in. Both tests fail if the lock is removed.
 
 ## License
 

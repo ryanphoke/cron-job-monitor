@@ -108,18 +108,11 @@ output) is stored with the ping and included in failure alerts.
   checks before deploying the jobs.
 - Every incident is recorded with when it started and how long it lasted.
 
-Example Slack messages:
+What the alerts look like in Slack:
 
-> 🔴 **competitor-price-scraper** is **DOWN**
-> No ping for 6h 31m. Expected every 6h with 30 min grace.
-> Open status page
+<img src="docs/img/slack_alerts.png" alt="Slack alerts: a FAILED job with its traceback, its RECOVERED message, and two jobs DOWN for missing their schedules" width="620">
 
-> 🔴 **invoice-reminder-emails** is **FAILED**
-> The job reported a failure (exit code 1).
-> `SMTP error: 535 authentication failed`
-
-> 🟢 **invoice-reminder-emails** is **RECOVERED**
-> Received a success ping after 2h 14m down.
+*Real alerts from a test run. A job failed and sent its traceback, recovered a minute later, and two other jobs were flagged by the checker when they missed their schedules.*
 
 ---
 

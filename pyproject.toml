@@ -1,0 +1,10 @@
+[project]
+name = "script-health-monitor"
+version = "1.0.0"
+description = "Script & cron job health monitor with Slack and email alerts"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = [".", "client"]
+testpaths = ["tests"]
+addopts = "-q"

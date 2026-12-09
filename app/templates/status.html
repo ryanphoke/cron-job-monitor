@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="30">
+<title>Job status</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1c2430; --muted: #6b7684; --line: #e4e7eb;
+    --up: #16a34a; --up-bg: #e8f6ee; --late: #c27c0e; --late-bg: #fdf3e1;
+    --down: #dc2626; --down-bg: #fdecec; --new: #6b7684; --new-bg: #eef0f3;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 24px 56px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 24px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 16px; margin: 36px 0 12px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .banner { margin: 20px 0 24px; padding: 14px 18px; border-radius: 10px; font-weight: 600;
+            display: flex; align-items: center; gap: 10px; }
+  .banner.ok { background: var(--up-bg); color: #11643a; }
+  .banner.bad { background: var(--down-bg); color: #9b1c1c; }
+  .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .tile .n { font-size: 26px; font-weight: 700; line-height: 1.1; }
+  .tile .l { color: var(--muted); font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; background: #fafbfc; }
+  tr:last-child td { border-bottom: none; }
+  td.name { font-weight: 600; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 14px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
+          font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .up { color: var(--up); background: var(--up-bg); }
+  .late { color: var(--late); background: var(--late-bg); }
+  .down { color: var(--down); background: var(--down-bg); }
+  .new { color: var(--new); background: var(--new-bg); }
+  .fail { color: var(--down); font-weight: 600; }
+  .overdue { color: var(--down); }
+  .empty { padding: 32px; text-align: center; color: var(--muted); }
+  @media (max-width: 720px) {
+    .summary { grid-template-columns: repeat(2, 1fr); }
+    .hide-sm { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Job status</h1>
+    <span class="muted">Updated {{ updated }} · refreshes every 30 s</span>
+  </header>
+
+  {% if all_up %}
+    <div class="banner ok">All jobs are running on schedule.</div>
+  {% else %}
+    <div class="banner bad">
+      {{ counts.down }} job{{ "s" if counts.down != 1 }} down{% if counts.late %}, {{ counts.late }} running late{% endif %}.
+    </div>
+  {% endif %}
+
+  <div class="summary">
+    <div class="tile"><div class="n" style="color:var(--up)">{{ counts.up }}</div><div class="l">Up</div></div>
+    <div class="tile"><div class="n" style="color:var(--late)">{{ counts.late }}</div><div class="l">Late (in grace period)</div></div>
+    <div class="tile"><div class="n" style="color:var(--down)">{{ counts.down }}</div><div class="l">Down</div></div>
+    <div class="tile"><div class="n" style="color:var(--new)">{{ counts.new }}</div><div class="l">Waiting for first ping</div></div>
+  </div>
+
+  <h2>Jobs</h2>
+  <div class="card">
+    {% if rows %}
+    <table>
+      <thead>
+        <tr><th>Status</th><th>Job</th><th class="hide-sm">Schedule</th><th>Last run</th><th class="hide-sm">Next expected</th></tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td><span class="pill {{ r.status }}">{{ r.status }}</span></td>
+          <td class="name">{{ r.name }}</td>
+          <td class="hide-sm">{{ r.schedule }}<div class="muted">{{ r.grace }} grace</div></td>
+          <td>{{ r.last_ping }}
+            {% if r.last_ok == false %}<div class="fail">reported failure</div>{% elif r.last_ok %}<div class="muted">success</div>{% endif %}
+          </td>
+          <td class="hide-sm {{ 'overdue' if 'overdue' in r.next_due }}">{{ r.next_due }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <div class="empty">No checks yet. Create one with <code>POST /api/checks</code>.</div>
+    {% endif %}
+  </div>
+
+  {% if incidents %}
+  <h2>Recent incidents</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>Job</th><th>What happened</th><th>Started</th><th>Duration</th></tr></thead>
+      <tbody>
+      {% for i in incidents %}
+        <tr>
+          <td class="name">{{ i.name }}</td>
+          <td>{{ i.reason }}</td>
+          <td>{{ i.opened }}</td>
+          <td>{% if i.open %}<span class="pill down">ongoing</span> {{ i.duration }}{% else %}{{ i.duration }}, recovered{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</main>
+</body>
+</html>
